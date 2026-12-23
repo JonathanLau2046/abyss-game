@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>無歸之淵 - 橫向完整測試版</title>
+  <script src="phaser.min.js"></script>
+  <style>
+    @font-face {
+      font-family: 'GamePixelFont';
+      src: url('Cubic.ttf') format('truetype');
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, button, input, .m-box {
+      font-family: 'GamePixelFont', monospace !important;
+      -webkit-font-smoothing: none;
+    }
+    html, body { width: 100%; height: 100%; background: #162238; overflow: hidden; color: #fff; touch-action: none; user-select: none; }
+    canvas { display: block; margin: 0 auto; }
+    #boot { position: fixed; inset: 0; background: #12141d; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+    .m-box { position: fixed; top: 44%; left: 50%; transform: translate(-50%, -50%); width: 90%; max-width: 340px; background: rgba(18,20,29,0.96); border: 2px solid #f5b041; border-radius: 8px; padding: 12px; z-index: 500; font-size: 12px; }
+    .m-btn { width: 100%; padding: 8px; margin-top: 6px; border-radius: 5px; border: 1px solid #666; background: #2c3e50; color: #fff; font-size: 12px; }
+  </style>
+</head>
+<body>
+<div id="boot">
+  <div style="font-size:18px; color:#f5b041; font-weight:bold;">【無歸之淵】橫向動作測試</div>
+  <div style="font-size:12px; color:#aaa;">點擊任意處進入地城</div>
+</div>
+
+<script>
+window.onerror = function(msg, url, line) {
+  alert('程式錯誤 (第 ' + line + ' 行)：\n' + msg);
+};
+
+const Skills = {
+  basic:  { name: '普攻',     type: 'Norm',   w: 0.5,  cd: 0.5, r: 65,  m: 1.0, lock: false },
+  haste:  { name: '加速[前]', type: 'Fast',   w: 0.0,  cd: 7.0, r: 260, m: 0,   lock: false },
+  crit:   { name: '會心[普]', type: 'Norm',   w: 0.45, cd: 3.5, r: 70,  m: 1.8, lock: false },
+  charge: { name: '蓄力[束]', type: 'Charge', w: 1.5,  cd: 5.0, r: 75,  m: 2.8, lock: true  },
+  fire:   { name: '爆炎[咒]', type: 'Spell',  w: 1.8,  cd: 5.5, r: 240, m: 2.4, lock: false }
+};
+
+const State = {
+  floor: 1, sand: 40, bag: new Array(), detached: new Array(),
+  party: new Array(
+    { name: '隊長(浪人)', rank: 'E', move: 17, hp: 110, atk: 24, sk: 'crit' },
+    { name: '雷歐(伐木)', rank: 'E', move: 15, hp: 125, atk: 26, sk: 'charge' },
+    { name: '艾琳(法師)', rank: 'D', move: 14, hp: 105, atk: 30, sk: 'fire' },
+    { name: '阿呆(喪屍)', rank: 'F', move: 9,  hp: 110, atk: 18, sk: 'haste' }
+  )
+};
+
+class GameScene extends Phaser.Scene {
+  constructor() { super('GameScene'); }
+
+  create() {
+    this.w = 360; this.h = 640; this.worldW = 2500; this.gy = this.h - 95; this.modal = false;
+    this.cameras.main.setBackgroundColor(0x162238);
+    this.physics.world.setBounds(0, 0, this.worldW, this.h);
+
+    const g = this.make.graphics({ add: false });
+    g.fillStyle(0x2c241e).fillRect(0, 0, 64, 95).generateTexture('gnd', 64, 95).clear();
+    g.fillStyle(0xffffff).fillRect(0, 0, 26, 38).generateTexture('unit', 26, 38).clear();
+    g.fillStyle(0xffffff).fillRect(0, 0, 34, 44).generateTexture('mob', 34, 44).clear();
+    g.fillStyle(0xffffff).fillRect(0, 0, 64, 72).generateTexture('poi', 64, 72).destroy();
+
+    this.plats = this.physics.add.staticGroup();
+    const gnd = this.add.tileSprite(this.worldW / 2, this.gy + 47.5, this.worldW, 95, 'gnd');
+    this.physics.add.existing(gnd, true);
+    this.plats.add(gnd);
+
+    this.keys = this.input.keyboard.addKeys('A,D,W,S,LEFT,RIGHT,UP,DOWN,SPACE,ONE,TWO,THREE,FOUR');
+    this.vin = { l: false, r: false, u: false, d: false };
+    this.initUI();
+    this.buildLevel();
+  }
+
+  buildLevel() {
+    if (this.poiG) this.poiG.clear(true, true);
+    if (this.poiL) this.poiL.forEach(x => x.destroy());
+    if (this.units) this.units.forEach(u => { u.sp.destroy(); u.lbl.destroy(); u.cBg.destroy(); u.cFg.destroy(); });
+    if (this.mobs) this.mobs.forEach(e => { e.sp.destroy(); e.lbl.destroy(); });
+
+    this.poiG = this.add.group(); this.poiL = new Array(); this.pois = new Array(); this.mobs = new Array();
+    const mobXs = new Array(480, 1180, 1850);
+    mobXs.forEach((ex, i) => {
+      const hp = 80 + State.floor * 25 + i * 10;
+      const sp = this.physics.add.sprite(ex, this.gy - 5, 'mob').setOrigin(0.5, 1).setTint(0xc0392b).setCollideWorldBounds(true);
+      this.physics.add.collider(sp, this.plats);
+      const lbl = this.add.text(ex, this.gy - 52, `👹${hp}`, { fontFamily: 'GamePixelFont', fontSize: '10px', color: '#ff7675' }).setOrigin(0.5);
+      this.mobs.push({ sp, lbl, hp, atk: 12 + State.floor * 3, cd: 0 });
+    });
+
+    const shopItems = new Array({ name: '武士刀', cost: 60 }, { name: '黑魔杖', cost: 90 });
+    this.addPoi(880, 0x2980b9, '🏪 武器商店', 'shop', { name: '武器商店', stock: shopItems });
+    if (Math.random() < 0.75) this.addPoi(Math.random() < 0.5 ? 1600 : 540, 0xe67e22, '🔥 隨機營火', 'fire', {});
+    this.addPoi(2300, 0x8e44ad, '🌀 進入下一層', 'portal', {});
+
+    this.lead = 0; this.units = new Array(); this.jumps = new Array();
+    State.party.forEach((m, i) => this.spawnUnit(m, 140 - i * 36, i === 0));
+    if (this.units.at(0)) {
+      this.cameras.main.setBounds(0, 0, this.worldW, this.h);
+      this.cameras.main.startFollow(this.units.at(0).sp, true, 0.15, 0.15);
+    }
+    this.hud(`📍 第 ${State.floor} 層`);
+  }
+
+  addPoi(x, col, title, type, data) {
+    this.poiG.add(this.add.sprite(x, this.gy, 'poi').setOrigin(0.5, 1).setTint(col));
+    this.poiL.push(this.add.text(x, this.gy - 82, title, { fontFamily: 'GamePixelFont', fontSize: '11px', color: '#fff' }).setOrigin(0.5));
+    this.pois.push({ x, title, type, data });
+  }
+
+  spawnUnit(m, x, isLead) {
+    const cols = { F: 0x95a5a6, E: 0x3498db, D: 0x2ecc71 };
+    const sp = this.physics.add.sprite(x, this.gy - 5, 'unit').setOrigin(0.5, 1).setTint(isLead ? 0xf1c40f : (cols[m.rank] || 0x3498db)).setCollideWorldBounds(true);
+    this.physics.add.collider(sp, this.plats);
+    const sn = m.name.split('(').shift();
+    const lbl = this.add.text(x, this.gy - 52, isLead ? '▼' + sn : sn, { fontFamily: 'GamePixelFont', fontSize: '10px', color: isLead ? '#f1c40f' : '#fff' }).setOrigin(0.5);
+    const cBg = this.add.rectangle(x, this.gy - 42, 34, 5, 0x000000).setVisible(false);
+    const cFg = this.add.rectangle(x - 16, this.gy - 42, 32, 3, 0xf1c40f).setOrigin(0, 0.5).setVisible(false);
+    this.units.push({ m, sp, lbl, cBg, cFg, last: '', out: 0, col: cols[m.rank] || 0x3498db, st: 'IDLE', cur: null, ct: 0, cd: 0, bcd: 0, scd: 0, bspd: 0 });
+  }
+
+  setLbl(u, t, c) { if (u.last !== t) { u.lbl.setText(t).setColor(c); u.last = t; } }
+
+  floatTxt(x, y, t, c = '#fff') {
+    const ft = this.add.text(x, y, t, { fontFamily: 'GamePixelFont', fontSize: '11px', color: c, fontStyle: 'bold' }).setOrigin(0.5);
+    this.tweens.add({ targets: ft, y: y - 34, alpha: 0, duration: 600, onComplete: () => ft.destroy() });
+  }
+
+  switchLead(idx) {
+    if (this.modal || !this.units.at(idx) || this.lead === idx) return;
+    this.units.at(this.lead).sp.setTint(this.units.at(this.lead).col);
+    this.lead = idx;
+    this.units.at(idx).sp.setTint(0xf1c40f);
+    this.units.at(idx).out = 0;
+    this.cameras.main.startFollow(this.units.at(idx).sp, true, 0.15, 0.15);
+    this.hud();
+  }
+  update(time, delta) {
+    const dt = Math.min(delta / 1000, 0.05);
+    const L = this.units.at(this.lead);
+    if (!L) return;
+    if (this.modal) { L.sp.body.setVelocityX(0); return; }
+
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ONE)) this.switchLead(0);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.TWO)) this.switchLead(1);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.THREE)) this.switchLead(2);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.FOUR)) this.switchLead(3);
+
+    const locked = L.st === 'CAST' && L.cur && L.cur.lock;
+    if (locked) { L.sp.body.setVelocityX(0); }
+    else {
+      const spd = (L.m.move + L.bspd) * 16;
+      const ml = this.keys.A.isDown || this.keys.LEFT.isDown || this.vin.l;
+      const mr = this.keys.D.isDown || this.keys.RIGHT.isDown || this.vin.r;
+      const jmp = this.keys.W.isDown || this.keys.UP.isDown || this.keys.SPACE.isDown || this.vin.u;
+      const dwn = this.keys.S.isDown || this.keys.DOWN.isDown || this.vin.d;
+      L.sp.body.setVelocityX(ml ? -spd : (mr ? spd : 0));
+      L.sp.setScale(dwn ? 1.15 : 1, dwn ? 0.6 : 1);
+      if (jmp && L.sp.body.blocked.down) { L.sp.body.setVelocityY(-450); this.jumps.push({ x: L.sp.x, t: time }); }
+    }
+
+    const near = this.pois.find(p => Math.abs(L.sp.x - p.x) < 48);
+    const ib = document.getElementById('ibtn');
+    if (ib) {
+      ib.style.display = (near && !this.modal) ? 'block' : 'none';
+      if (near) {
+        ib.textContent = '互動：' + near.title;
+        ib.onclick = () => near.type === 'shop' ? this.openShop(near.data) : (near.type === 'fire' ? this.openFire() : this.nextFloor());
+      }
+    }
+
+    const cam = this.cameras.main.worldView;
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      const u = this.units.at(i);
+      u.bcd = Math.max(0, u.bcd - dt); u.scd = Math.max(0, u.scd - dt);
+      const sn = u.m.name.split('(').shift();
+      const uLock = u.st === 'CAST' && u.cur && u.cur.lock;
+
+      if (i !== this.lead) {
+        if (uLock) u.sp.body.setVelocityX(0);
+        else {
+          const spd = (u.m.move + u.bspd) * 16;
+          const dx = (L.sp.x - i * 38) - u.sp.x;
+          u.sp.body.setVelocityX(Math.abs(dx) > 15 ? (dx > 0 ? spd : -spd) : 0);
+          const nj = this.jumps.find(j => Math.abs(u.sp.x - j.x) < 18 && time - j.t < 2500);
+          if (nj && u.sp.body.blocked.down) u.sp.body.setVelocityY(-450);
+        }
+      }
+
+      this.autoCombat(u, dt);
+      u.lbl.setPosition(u.sp.x, u.sp.y - 54);
+      u.cBg.setPosition(u.sp.x, u.sp.y - 43);
+      u.cFg.setPosition(u.sp.x - 16, u.sp.y - 43);
+
+      if (i === this.lead) this.setLbl(u, uLock ? '🔒蓄力' : '▼' + sn, '#f1c40f');
+      else if (u.sp.x < cam.x - 15 || u.sp.x > cam.right + 15) {
+        u.out += dt;
+        this.setLbl(u, '⚠️' + Math.max(0, 5 - u.out).toFixed(1) + 's', '#ff4d4d');
+        if (u.out >= 5) this.detach(i, 'lost', '速度過慢掉隊');
+      } else {
+        u.out = 0;
+        this.setLbl(u, uLock ? '🔒蓄力' : (u.st === 'CAST' ? '🔮吟唱' : sn), uLock ? '#f39c12' : '#fff');
+      }
+    }
+
+    this.mobs.forEach(e => {
+      if (e.hp <= 0) return;
+      e.cd = Math.max(0, e.cd - dt);
+      e.lbl.setPosition(e.sp.x, e.sp.y - 52);
+      let tu = null, md = 9999;
+      this.units.forEach(u => { const d = Math.abs(u.sp.x - e.sp.x); if (d < md) { md = d; tu = u; } });
+      if (tu && md < 220) {
+        if (md > 42) e.sp.body.setVelocityX(tu.sp.x > e.sp.x ? 75 : -75);
+        else {
+          e.sp.body.setVelocityX(0);
+          if (e.cd <= 0) {
+            e.cd = 1.6;
+            tu.m.hp = Math.max(1, tu.m.hp - e.atk);
+            this.floatTxt(tu.sp.x, tu.sp.y - 40, '-' + e.atk, '#ff4d4d');
+            this.hud();
+          }
+        }
+      } else e.sp.body.setVelocityX(0);
+    });
+  }
+
+  autoCombat(u, dt) {
+    let mob = null, md = 9999;
+    this.mobs.forEach(e => { if (e.hp > 0) { const d = Math.abs(e.sp.x - u.sp.x); if (d < md) { md = d; mob = e; } } });
+
+    if (u.st === 'CAST' && u.cur) {
+      u.ct += dt;
+      u.cBg.setVisible(true); u.cFg.setVisible(true);
+      u.cFg.width = 32 * Math.min(1, u.ct / u.cd);
+      u.cFg.setFillStyle(u.cur.type === 'Charge' ? 0xf39c12 : (u.cur.type === 'Spell' ? 0x9b59b6 : 0xecf0f1));
+      if (u.ct >= u.cd) {
+        this.castDone(u, u.cur, mob);
+        u.st = 'IDLE'; u.cur = null; u.cBg.setVisible(false); u.cFg.setVisible(false);
+      }
+      return;
+    }
+    if (!mob) return;
+    const sk = Skills[u.m.sk];
+    if (sk && u.scd <= 0 && md <= sk.r) {
+      u.scd = sk.cd;
+      if (sk.w <= 0) this.castDone(u, sk, mob);
+      else { u.st = 'CAST'; u.cur = sk; u.ct = 0; u.cd = sk.w; }
+      return;
+    }
+    const bs = Skills.basic;
+    if (u.bcd <= 0 && md <= bs.r) { u.bcd = bs.cd + bs.w; u.st = 'CAST'; u.cur = bs; u.ct = 0; u.cd = bs.w; }
+  }
+
+  castDone(u, sk, mob) {
+    if (sk.type === 'Fast') { u.bspd = 6; this.floatTxt(u.sp.x, u.sp.y - 60, '⚡加速!', '#2ecc71'); this.time.delayedCall(5000, () => u.bspd = 0); return; }
+    if (!mob || mob.hp <= 0) return;
+    const dmg = Math.floor(u.m.atk * sk.m);
+    mob.hp = Math.max(0, mob.hp - dmg);
+    this.floatTxt(mob.sp.x, mob.sp.y - 50, (sk.name === '普攻' ? '' : sk.name + ' ') + '-' + dmg, sk.type === 'Charge' ? '#f1c40f' : '#fff');
+    if (mob.hp <= 0) {
+      const rw = 20 + Math.floor(Math.random() * 15); State.sand += rw;
+      this.floatTxt(mob.sp.x, mob.sp.y - 25, '+' + rw + '沙', '#f5b041');
+      mob.sp.destroy(); mob.lbl.destroy(); this.hud('⚔️ 擊殺 +' + rw + '沙');
+    } else mob.lbl.setText('👹' + mob.hp);
+  }
+
+  detach(idx, status, loc, extra = {}) {
+    const t = this.units.at(idx);
+    State.detached.push({ m: t.m, status, loc, ...extra });
+    t.sp.destroy(); t.lbl.destroy(); t.cBg.destroy(); t.cFg.destroy();
+    this.units.splice(idx, 1); State.party.splice(idx, 1);
+    if (this.lead >= idx && this.lead > 0) this.lead--;
+    if (this.units.at(this.lead)) { this.units.at(this.lead).sp.setTint(0xf1c40f); this.cameras.main.startFollow(this.units.at(this.lead).sp, true, 0.15, 0.15); }
+    this.hud(status === 'shop' ? `🏪 ${t.m.name} 留守【${loc}】` : `⚠️ ${t.m.name} 標記 LOST`);
+  }
+
+  openShop(d) {
+    this.modal = true;
+    const b = this.mkModal(`🏪 ${d.name} (金沙: ${State.sand})`);
+    d.stock.forEach(it => this.mkBtn(b, `購買【${it.name}】(${it.cost}沙)`, () => {
+      if (State.sand < it.cost) return alert('金沙不足！可派隊員留守等打怪湊錢');
+      State.sand -= it.cost; State.bag.push(it.name); this.hud('🎒 購得 ' + it.name); this.openShop(d);
+    }));
+    if (this.units.length > 1) {
+      this.units.forEach((u, i) => this.mkBtn(b, `留守：${u.m.name}`, () => { this.closeM(); this.detach(i, 'shop', d.name, { stock: d.stock }); }, '#3498db'));
+    }
+    this.mkBtn(b, '離開商店', () => this.closeM(), '#666');
+  }
+
+  openFire() {
+    this.modal = true;
+    const b = this.mkModal(`🔥 隨機營火 (金沙: ${State.sand})`);
+    const list = State.detached.filter(x => x.status === 'shop');
+    if (!list.length) b.insertAdjacentHTML('beforeend', '無留守隊員');
+    list.forEach(en => this.mkBtn(b, `📡 ${en.m.name} / ${en.loc} ➔ 切換視角`, () => this.openRemote(en), '#f1c40f'));
+    this.mkBtn(b, '結束休息', () => this.closeM(), '#666');
+  }
+
+  openRemote(en) {
+    const b = this.mkModal(`📡 遠端：【${en.m.name}】在【${en.loc}】\n金沙: ${State.sand}`);
+    const items = en.stock || new Array();
+    items.forEach(it => this.mkBtn(b, `💰 買【${it.name}】(${it.cost}沙) 並歸隊`, () => {
+      if (State.sand < it.cost) return alert('金沙不足');
+      State.sand -= it.cost; State.bag.push(it.name); this.recall(en, `購得【${it.name}】歸隊！`);
+    }, '#2ecc71'));
+    this.mkBtn(b, '🏃 空手返回歸隊', () => this.recall(en, `${en.m.name} 空手歸隊`));
+    this.mkBtn(b, '⏳ 繼續留守 (過層未歸變LOST)', () => this.openFire(), '#7f8c8d');
+  }
+
+  recall(en, msg) {
+    State.detached.splice(State.detached.indexOf(en), 1);
+    State.party.push(en.m);
+    this.spawnUnit(en.m, this.units.at(this.lead).sp.x - 30, false);
+    this.hud('✨ ' + msg); this.openFire();
+  }
+
+  nextFloor() {
+    let lost = 0;
+    State.detached.forEach(e => { if (e.status === 'shop') { e.status = 'lost'; lost++; } });
+    State.floor++; this.buildLevel();
+    if (lost) this.hud(`⚠️ 進入第${State.floor}層！${lost}名留守者變 LOST！`);
+  }
+
+  mkModal(txt) {
+    this.closeM(false);
+    const b = document.createElement('div'); b.id = 'm-box'; b.className = 'm-box';
+    b.innerHTML = `<div style="font-weight:bold;color:#f5b041;white-space:pre-line;margin-bottom:6px;">${txt}</div>`;
+    document.body.appendChild(b); return b;
+  }
+  mkBtn(p, txt, fn, col = '#666') {
+    const btn = document.createElement('button'); btn.className = 'm-btn'; btn.style.borderColor = col; btn.textContent = txt; btn.onclick = fn; p.appendChild(btn);
+  }
+  closeM(res = true) { const o = document.getElementById('m-box'); if (o) o.remove(); if (res) this.modal = false; }
+
+  initUI() {
+    document.body.insertAdjacentHTML('beforeend', `<div id="thud" style="position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;font-size:11px;color:#f5b041;z-index:50;pointer-events:none;"></div> <button id="ibtn" style="display:none;position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;background:#f5b041;color:#000;font-weight:bold;border:2px solid #fff;border-radius:20px;z-index:80;"></button> <div id="sbar" style="position:fixed;bottom:12px;left:10px;right:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;z-index:60;"></div> <div id="jbase" style="display:none;width:110px;height:110px;border-radius:50%;background:rgba(30,34,48,0.75);border:2px solid #f5b041;position:fixed;pointer-events:none;z-index:999;"> <div id="jknob" style="width:44px;height:44px;border-radius:50%;background:#f5b041;position:absolute;left:33px;top:33px;"></div> </div>`);
+    const base = document.getElementById('jbase'), knob = document.getElementById('jknob');
+    let drag = false, ox = 0, oy = 0;
+    const reset = () => { drag = false; base.style.display = 'none'; this.vin = { l: false, r: false, u: false, d: false }; };
+    const move = (e) => {
+      let dx = e.clientX - ox, dy = e.clientY - oy, dist = Math.hypot(dx, dy);
+      if (dist > 35) { dx = (dx / dist) * 35; dy = (dy / dist) * 35; }
+      knob.style.left = (33 + dx) + 'px'; knob.style.top = (33 + dy) + 'px';
+      this.vin = { l: dx < -10, r: dx > 10, d: dy > 16, u: dy < -18 };
+    };
+    window.addEventListener('pointerdown', e => {
+      if (this.modal || e.target.closest('button') || e.target.closest('.m-box')) return;
+      drag = true; ox = e.clientX; oy = e.clientY;
+      base.style.left = (ox - 55) + 'px'; base.style.top = (oy - 55) + 'px'; base.style.display = 'block'; move(e);
+    });
+    window.addEventListener('pointermove', e => { if (drag) move(e); });
+    window.addEventListener('pointerup', reset); window.addEventListener('pointercancel', reset);
+  }
+
+  hud(msg) {
+    const th = document.getElementById('thud'), sb = document.getElementById('sbar');
+    if (!th || !sb) return;
+    const lost = State.detached.filter(x => x.status === 'lost').map(x => x.m.name.split('(').shift()).join('、') || '無';
+    th.innerHTML = `<span>${msg || ''}</span><span>⏳${State.sand} <b style="color:#e74c3c;">LOST:${lost}</b></span>`;
+    if (!sb.children.length) for (let i = 0; i < 4; i++) {
+      const c = document.createElement('button'); c.style.cssText = 'padding:6px 2px;font-size:11px;border-radius:6px;color:#fff;';
+      c.onclick = () => this.switchLead(i); sb.appendChild(c);
+    }
+    for (let i = 0; i < 4; i++) {
+      const c = sb.children.item(i), u = this.units.at(i);
+      if (!u) { c.style.visibility = 'hidden'; continue; }
+      c.style.visibility = 'visible';
+      c.style.background = i === this.lead ? 'rgba(59,45,20,0.9)' : 'rgba(30,34,48,0.85)';
+      c.style.border = `2px solid ${i === this.lead ? '#f1c40f' : '#555'}`;
+      c.innerHTML = `<b>[${i + 1}] ${u.m.name.split('(').shift()}</b><br><span style="color:#2ecc71;">❤️${u.m.hp}</span> <span style="color:#88c0d0;">M:${u.m.move}</span>`;
+    }
+  }
+}
+
+document.getElementById('boot').addEventListener('pointerdown', (e) => {
+  e.stopPropagation(); e.currentTarget.remove();
+  new Phaser.Game({
+    type: Phaser.AUTO, width: 360, height: 640, pixelArt: true, render: { antialias: false },
+    scale: { mode: Phaser.Scale.ENVELOP, autoCenter: Phaser.Scale.CENTER_BOTH },
+    physics: { default: 'arcade', arcade: { gravity: { y: 900 }, debug: false } },
+    scene: [GameScene]
+  });
+}, { once: true });
+</script>
+</body>
+</html>
