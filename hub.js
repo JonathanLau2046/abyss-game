@@ -136,14 +136,15 @@ window.hubAction = function(act, val) {
   } else if (act === 'dismiss') {
     GameData.hiredCount = 0;
   } else if (act === 'enter') {
-    Object.assign(RunState, { direction: val, floor: val, enemy: null });
+    Object.assign(RunState, { direction: val, floor: val, enemy: null, detachedMembers: [] });
     initParty();
-    initRunItems();
+    if (typeof initRunItems === 'function') initRunItems();
     GameData.hiredCount = 0;
     saveGame();
-    scene.scene.start('DungeonScene');
+    scene.scene.start('SideDungeonScene');
     return;
   }
+
   saveGame();
   scene.updateTopBar();
   scene.showHubUI(scene.currentZone);
