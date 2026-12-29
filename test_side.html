@@ -50,20 +50,24 @@ class GameScene extends Phaser.Scene {
   constructor() { super('GameScene'); }
 
   preload() {
-    // 先以一般圖片載入，進 create 再依實際寬度除以 6 精準切格
+    this.load.on('loaderror', (file) => {
+      alert('圖片載入失敗，找不到檔案：' + file.src);
+    });
     this.load.image('raw_idle', 'char_idle.png');
     this.load.image('raw_run',  'char_run.png');
     this.load.image('raw_atk',  'char_atk.png');
   }
+
 
   // 自動將 6 幀長條圖切成 Spritesheet 並建立動畫
   registerSheet(rawKey, sheetKey, animKey, frameRate, repeat) {
     const tex = this.textures.get(rawKey);
     if (!tex || tex.key === '__MISSING') return false;
     const img = tex.getSourceImage();
-    const fw = Math.floor(img.width / 6);
-    const fh = img.height;
-    this.textures.addSpriteSheet(sheetKey, img, { frameWidth: fw, frameHeight: fh });
+    this.textures.addSpriteSheet(sheetKey, img, {
+      frameWidth: Math.floor(img.width / 6),
+      frameHeight: img.height
+    });
     this.anims.create({
       key: animKey,
       frames: this.anims.generateFrameNumbers(sheetKey, { start: 0, end: 5 }),
@@ -78,13 +82,15 @@ class GameScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(0x162238);
     this.physics.world.setBounds(0, 0, this.worldW, this.h);
 
-    // 註冊你的 3 組 6 幀角色動畫
     this.hasArt = this.registerSheet('raw_idle', 'sheet_idle', 'anim_idle', 8, -1);
     this.registerSheet('raw_run',  'sheet_run',  'anim_run',  12, -1);
     this.registerSheet('raw_atk',  'sheet_atk',  'anim_atk',  15, 0);
 
     const g = this.make.graphics({ add: false });
-    g.fillStyle(0x2c241e).fillRect(0, 0, 64, 95).generateTexture('gnd', 64, 95).clear();
+    g.fillStyle(0x2c3e50).fillRect(0, 0, 64, 95);
+    g.fillStyle(0x95a5a6).fillRect(0, 0, 64, 4);
+    g.lineStyle(1, 0x1a252f).strokeRect(0, 4, 64, 45);
+    g.generateTexture('gnd', 64, 95).clear();
     g.fillStyle(0xffffff).fillRect(0, 0, 26, 38).generateTexture('fallback_unit', 26, 38).clear();
     g.fillStyle(0xffffff).fillRect(0, 0, 34, 44).generateTexture('mob', 34, 44).clear();
     g.fillStyle(0xffffff).fillRect(0, 0, 64, 72).generateTexture('poi', 64, 72).destroy();
@@ -103,7 +109,7 @@ class GameScene extends Phaser.Scene {
   buildLevel() {
     if (this.poiG) this.poiG.clear(true, true);
     if (this.poiL) this.poiL.forEach(x => x.destroy());
-    if (this.units) this.units.forEach(u => { u.sp.destroy(); u.lbl.destroy(); u.cBg.destroy(); u.cFg.destroy(); });
+    if (this.units) this.units.forEach(u => { u.sp.destroy(true); u.lbl.destroy(); u.cBg.destroy(); u.cFg.destroy(); });
     if (this.mobs) this.mobs.forEach(e => { e.sp.destroy(); e.lbl.destroy(); });
 
     this.poiG = this.add.group(); this.poiL = new Array(); this.pois = new Array(); this.mobs = new Array();
@@ -117,9 +123,9 @@ class GameScene extends Phaser.Scene {
     });
 
     const shopItems = new Array({ name: '武士刀', cost: 60 }, { name: '黑魔杖', cost: 90 });
-    this.addPoi(880, 0x2980b9, '🏪 武器商店', 'shop', { name: '武器商店', stock: shopItems });
-    if (Math.random() < 0.75) this.addPoi(Math.random() < 0.5 ? 1600 : 540, 0xe67e22, '🔥 隨機營火', 'fire', {});
-    this.addPoi(2300, 0x8e44ad, '🌀 進入下一層', 'portal', {});
+    this.addPoi(820, 0x2980b9, '🏪 武器商店', 'shop', { name: '武器商店', stock: shopItems });
+    this.addPoi(1480, 0xe67e22, '🔥 隨機營火', 'fire', {});
+    this.addPoi(2250, 0x8e44ad, '🌀 進入下一層', 'portal', {});
 
     this.lead = 0; this.units = new Array(); this.jumps = new Array();
     State.party.forEach((m, i) => this.spawnUnit(m, 140 - i * 38, i === 0));
@@ -137,31 +143,72 @@ class GameScene extends Phaser.Scene {
   }
 
   spawnUnit(m, x, isLead) {
-    const startKey = this.hasArt ? 'sheet_idle' : 'fallback_unit';
-    const sp = this.physics.add.sprite(x, this.gy - 2, startKey).setOrigin(0.5, 1).setCollideWorldBounds(true);
-    // 統一物理碰撞箱大小（不因出拳圖較寬而卡牆）
-    sp.body.setSize(24, 42);
-    sp.body.setOffset((sp.width - 24) / 2, sp.height - 42);
-    if (m.tint) sp.setTint(m.tint);
-    this.physics.add.collider(sp, this.plats);
+    const box = this.add.container(x, this.gy);
+    this.physics.add.existing(box);
+    box.body.setSize(24, 40);
+    box.body.setOffset(-12, -40);
+    box.body.setCollideWorldBounds(true);
+    this.physics.add.collider(box, this.plats);
 
-    if (this.hasArt) sp.play('anim_idle');
+    const startKey = this.hasArt ? 'sheet_idle' : 'fallback_unit';
+    const vis = this.add.sprite(0, 0, startKey).setOrigin(0.5, 1);
+    if (m.tint) vis.setTint(m.tint);
+    if (this.hasArt) vis.play('anim_idle');
+    box.add(vis);
 
     const sn = m.name.split('(').shift();
     const lbl = this.add.text(x, this.gy - 56, isLead ? '▼' + sn : sn, { fontFamily: 'GamePixelFont', fontSize: '10px', color: isLead ? '#f1c40f' : '#fff' }).setOrigin(0.5);
     const cBg = this.add.rectangle(x, this.gy - 46, 34, 5, 0x000000).setVisible(false);
     const cFg = this.add.rectangle(x - 16, this.gy - 46, 32, 3, 0xf1c40f).setOrigin(0, 0.5).setVisible(false);
 
-    const unitObj = { m, sp, lbl, cBg, cFg, last: '', out: 0, st: 'IDLE', cur: null, ct: 0, cd: 0, bcd: 0, scd: 0, bspd: 0, attacking: false };
+    const unitObj = { m, sp: box, vis, lbl, cBg, cFg, last: '', out: 0, st: 'IDLE', cur: null, ct: 0, cd: 0, bcd: 0, scd: 0, bspd: 0, attacking: false };
 
-    // 攻擊動畫播完後自動恢復待機/跑步
-    sp.on('animationcomplete-anim_atk', () => {
+    vis.on('animationcomplete-anim_atk', () => {
       unitObj.attacking = false;
-      sp.body.setOffset((sp.width - 24) / 2, sp.height - 42);
+      vis.y = 0;
+      vis.play('anim_idle', true);
     });
 
     this.units.push(unitObj);
   }
+
+  syncUnitAnim(u) {
+    if (!this.hasArt) return;
+    const vx = u.sp.body.velocity.x;
+    if (vx < -5) u.sp.scaleX = -1;
+    else if (vx > 5) u.sp.scaleX = 1;
+
+    if (u.attacking) return;
+    const targetAnim = Math.abs(vx) > 10 ? 'anim_run' : 'anim_idle';
+    if (u.vis.anims.currentAnim?.key !== targetAnim) {
+      u.vis.y = 0;
+      u.vis.play(targetAnim, true);
+    }
+  }
+
+  castDone(u, sk, mob) {
+    if (sk.type === 'Fast') { u.bspd = 6; this.floatTxt(u.sp.x, u.sp.y - 60, '⚡加速!', '#2ecc71'); this.time.delayedCall(5000, () => u.bspd = 0); return; }
+    if (!mob || mob.hp <= 0) return;
+
+    if (this.hasArt) {
+      u.sp.scaleX = (mob.sp.x < u.sp.x) ? -1 : 1;
+      u.attacking = true;
+      u.vis.y = 0;
+      u.vis.play('anim_atk', true);
+    }
+
+    const dmg = Math.floor(u.m.atk * sk.m);
+    mob.hp = Math.max(0, mob.hp - dmg);
+    this.floatTxt(mob.sp.x, mob.sp.y - 50, (sk.name === '普攻' ? '' : sk.name + ' ') + '-' + dmg, sk.type === 'Charge' ? '#f1c40f' : '#fff');
+    if (mob.hp <= 0) {
+      const rw = 20 + Math.floor(Math.random() * 15); State.sand += rw;
+      this.floatTxt(mob.sp.x, mob.sp.y - 25, '+' + rw + '沙', '#f5b041');
+      mob.sp.destroy(); mob.lbl.destroy(); this.hud('⚔️ 擊殺 +' + rw + '沙');
+    } else mob.lbl.setText('👹' + mob.hp);
+  }
+
+
+
 
   setLbl(u, t, c) { if (u.last !== t) { u.lbl.setText(t).setColor(c); u.last = t; } }
 
@@ -177,20 +224,7 @@ class GameScene extends Phaser.Scene {
     this.cameras.main.startFollow(this.units.at(idx).sp, true, 0.15, 0.15);
     this.hud();
   }
-  // 根據角色移動速度與攻擊狀態，自動切換 Idle / Run / Attack 與左右翻轉
-  syncUnitAnim(u) {
-    if (!this.hasArt) return;
-    const vx = u.sp.body.velocity.x;
-    if (vx < -5) u.sp.setFlipX(true);
-    else if (vx > 5) u.sp.setFlipX(false);
 
-    if (u.attacking) return; // 正在揮拳時不打斷攻擊動畫
-    const targetAnim = Math.abs(vx) > 10 ? 'anim_run' : 'anim_idle';
-    if (u.sp.anims.currentAnim?.key !== targetAnim) {
-      u.sp.play(targetAnim, true);
-      u.sp.body.setOffset((u.sp.width - 24) / 2, u.sp.height - 42);
-    }
-  }
 
   update(time, delta) {
     const dt = Math.min(delta / 1000, 0.05);
@@ -212,7 +246,7 @@ class GameScene extends Phaser.Scene {
       const jmp = this.keys.W.isDown || this.keys.UP.isDown || this.keys.SPACE.isDown || this.vin.u;
       const dwn = this.keys.S.isDown || this.keys.DOWN.isDown || this.vin.d;
       L.sp.body.setVelocityX(ml ? -spd : (mr ? spd : 0));
-      L.sp.setScale(1, dwn ? 0.65 : 1);
+      L.vis.setScale(1, dwn ? 0.65 : 1);
       if (jmp && L.sp.body.blocked.down) { L.sp.body.setVelocityY(-450); this.jumps.push({ x: L.sp.x, t: time }); }
     }
 
@@ -310,32 +344,10 @@ class GameScene extends Phaser.Scene {
     if (u.bcd <= 0 && md <= bs.r) { u.bcd = bs.cd + bs.w; u.st = 'CAST'; u.cur = bs; u.ct = 0; u.cd = bs.w; }
   }
 
-  castDone(u, sk, mob) {
-    if (sk.type === 'Fast') { u.bspd = 6; this.floatTxt(u.sp.x, u.sp.y - 60, '⚡加速!', '#2ecc71'); this.time.delayedCall(5000, () => u.bspd = 0); return; }
-    if (!mob || mob.hp <= 0) return;
-
-    // 播放你的 6 幀出拳攻擊動畫，並自動面向怪物方向
-    if (this.hasArt) {
-      u.sp.setFlipX(mob.sp.x < u.sp.x);
-      u.attacking = true;
-      u.sp.play('anim_atk', true);
-      u.sp.body.setOffset((u.sp.width - 24) / 2, u.sp.height - 42);
-    }
-
-    const dmg = Math.floor(u.m.atk * sk.m);
-    mob.hp = Math.max(0, mob.hp - dmg);
-    this.floatTxt(mob.sp.x, mob.sp.y - 50, (sk.name === '普攻' ? '' : sk.name + ' ') + '-' + dmg, sk.type === 'Charge' ? '#f1c40f' : '#fff');
-    if (mob.hp <= 0) {
-      const rw = 20 + Math.floor(Math.random() * 15); State.sand += rw;
-      this.floatTxt(mob.sp.x, mob.sp.y - 25, '+' + rw + '沙', '#f5b041');
-      mob.sp.destroy(); mob.lbl.destroy(); this.hud('⚔️ 擊殺 +' + rw + '沙');
-    } else mob.lbl.setText('👹' + mob.hp);
-  }
-
   detach(idx, status, loc, extra = {}) {
     const t = this.units.at(idx);
     State.detached.push({ m: t.m, status, loc, ...extra });
-    t.sp.destroy(); t.lbl.destroy(); t.cBg.destroy(); t.cFg.destroy();
+    t.sp.destroy(true); t.lbl.destroy(); t.cBg.destroy(); t.cFg.destroy();
     this.units.splice(idx, 1); State.party.splice(idx, 1);
     if (this.lead >= idx && this.lead > 0) this.lead--;
     if (this.units.at(this.lead)) this.cameras.main.startFollow(this.units.at(this.lead).sp, true, 0.15, 0.15);
