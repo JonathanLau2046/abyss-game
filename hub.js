@@ -12,7 +12,11 @@ const RunState = {
 class HubScene extends Phaser.Scene {
   constructor() { super('HubScene'); }
 
+  
   create() {
+    const panel = document.getElementById('action-panel');
+if (panel) panel.style.display = 'block';
+
     const w = this.scale.width, h = this.scale.height;
     this.add.grid(w / 2, h / 2, w, h, 40, 40, 0x12141d, 1, 0x1e2230, 1);
     this.topText = this.add.text(14, 42, '', { fontFamily: '"Cubic 11", monospace', fontSize: '13px', color: '#f5b041', stroke: '#000', strokeThickness: 3 });
@@ -135,15 +139,27 @@ window.hubAction = function(act, val) {
     GameData.hiredCount = (GameData.hiredCount || 0) + 1;
   } else if (act === 'dismiss') {
     GameData.hiredCount = 0;
-  } else if (act === 'enter') {
-    Object.assign(RunState, { direction: val, floor: val, enemy: null, detachedMembers: [] });
+   } else if (act === 'enter') {
+    const panel = document.getElementById('action-panel');
+if (panel) panel.style.display = 'none';
+
+    Object.assign(RunState, {
+      direction: val,
+      floor: val,
+      enemy: null,
+      bagItems: [],
+      detachedMembers: []
+    });
     initParty();
-    if (typeof initRunItems === 'function') initRunItems();
     GameData.hiredCount = 0;
     saveGame();
+    // 隱藏集會所 DOM 面板並啟動橫向地城
+    const hubDom = document.getElementById('hub-ui');
+    if (hubDom) hubDom.style.display = 'none';
     scene.scene.start('SideDungeonScene');
     return;
   }
+
 
   saveGame();
   scene.updateTopBar();

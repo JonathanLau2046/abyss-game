@@ -32,8 +32,8 @@ function generateRandomMember(isMain) {
 }
 
 function initParty() {
-  RunState.party = [generateRandomMember(true)];
-  RunState.bagItems = ['小刀', '布甲', '木杖', '武士刀', '血清'];
+  RunState.bagItems = [];
+  RunState.detachedMembers = [];
   const count = Math.min(3, GameData.hiredCount || 0);
   for (let i = 0; i < count; i++) {
     RunState.party.push(generateRandomMember(false));

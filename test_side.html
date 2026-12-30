@@ -163,11 +163,22 @@ class GameScene extends Phaser.Scene {
 
     const unitObj = { m, sp: box, vis, lbl, cBg, cFg, last: '', out: 0, st: 'IDLE', cur: null, ct: 0, cd: 0, bcd: 0, scd: 0, bspd: 0, attacking: false };
 
+    // 監聽攻擊動畫每一幀：播到第 4 幀 (index 3) 時才真正觸發普攻傷害與擊退！
+    vis.on('animationupdate', (anim, frame) => {
+      if (anim.key === 'anim_atk' && frame.index === 3 && unitObj.pendingHit && !unitObj.hitTriggered) {
+        unitObj.hitTriggered = true;
+        this.applyMeleeHit(unitObj, unitObj.pendingHit.sk, unitObj.pendingHit.mob);
+      }
+    });
+
     vis.on('animationcomplete-anim_atk', () => {
       unitObj.attacking = false;
+      unitObj.pendingHit = null;
+      unitObj.hitTriggered = false;
       vis.y = 0;
       vis.play('anim_idle', true);
     });
+
 
     this.units.push(unitObj);
   }
@@ -190,22 +201,50 @@ class GameScene extends Phaser.Scene {
     if (sk.type === 'Fast') { u.bspd = 6; this.floatTxt(u.sp.x, u.sp.y - 60, '⚡加速!', '#2ecc71'); this.time.delayedCall(5000, () => u.bspd = 0); return; }
     if (!mob || mob.hp <= 0) return;
 
+    const isBasic = (sk.name === '普攻');
     if (this.hasArt) {
       u.sp.scaleX = (mob.sp.x < u.sp.x) ? -1 : 1;
       u.attacking = true;
       u.vis.y = 0;
       u.vis.play('anim_atk', true);
+
+      // 若為普攻，將傷害判定交給第 4 幀 (frame.index === 3) 觸發；若為讀條技能則讀條滿當下直接命中
+      if (isBasic) {
+        u.pendingHit = { sk, mob };
+        u.hitTriggered = false;
+        return;
+      }
     }
+
+    this.applyMeleeHit(u, sk, mob);
+  }
+
+  // 實際扣血與敵人擊退 (3~5px) 結算
+  applyMeleeHit(u, sk, mob) {
+    if (!mob || mob.hp <= 0) return;
+
+    // 計算擊退方向並將怪物向後擊退 4px
+    const pushDir = (mob.sp.x >= u.sp.x) ? 1 : -1;
+    const knockback = 3 + Math.floor(Math.random() * 3); // 隨機擊退 3 ~ 5 px
+    mob.sp.x += pushDir * knockback;
+
+    // 怪物受擊閃白微震回饋
+    mob.sp.setTint(0xffffff);
+    this.time.delayedCall(70, () => { if (mob.sp && mob.sp.active) mob.sp.setTint(0xc0392b); });
 
     const dmg = Math.floor(u.m.atk * sk.m);
     mob.hp = Math.max(0, mob.hp - dmg);
     this.floatTxt(mob.sp.x, mob.sp.y - 50, (sk.name === '普攻' ? '' : sk.name + ' ') + '-' + dmg, sk.type === 'Charge' ? '#f1c40f' : '#fff');
+
     if (mob.hp <= 0) {
       const rw = 20 + Math.floor(Math.random() * 15); State.sand += rw;
       this.floatTxt(mob.sp.x, mob.sp.y - 25, '+' + rw + '沙', '#f5b041');
       mob.sp.destroy(); mob.lbl.destroy(); this.hud('⚔️ 擊殺 +' + rw + '沙');
-    } else mob.lbl.setText('👹' + mob.hp);
+    } else {
+      mob.lbl.setText('👹' + mob.hp);
+    }
   }
+
 
 
 
@@ -340,8 +379,11 @@ class GameScene extends Phaser.Scene {
       else { u.st = 'CAST'; u.cur = sk; u.ct = 0; u.cd = sk.w; }
       return;
     }
-    const bs = Skills.basic;
-    if (u.bcd <= 0 && md <= bs.r) { u.bcd = bs.cd + bs.w; u.st = 'CAST'; u.cur = bs; u.ct = 0; u.cd = bs.w; }
+        const bs = Skills.basic;
+    if (u.bcd <= 0 && md <= bs.r) {
+      u.bcd = 0.85; // 攻擊總節奏冷卻 (包含揮拳動畫時間 + 攻擊後 0.45s CD)
+      this.castDone(u, bs, mob); // 零讀條！直接開始揮拳動畫，第 4 幀自動結算傷害
+    }
   }
 
   detach(idx, status, loc, extra = {}) {
@@ -413,7 +455,15 @@ class GameScene extends Phaser.Scene {
   closeM(res = true) { const o = document.getElementById('m-box'); if (o) o.remove(); if (res) this.modal = false; }
 
   initUI() {
-    document.body.insertAdjacentHTML('beforeend', `<div id="thud" style="position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;font-size:11px;color:#f5b041;z-index:50;pointer-events:none;"></div> <button id="ibtn" style="display:none;position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;background:#f5b041;color:#000;font-weight:bold;border:2px solid #fff;border-radius:20px;z-index:80;"></button> <div id="sbar" style="position:fixed;bottom:12px;left:10px;right:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;z-index:60;"></div> <div id="jbase" style="display:none;width:110px;height:110px;border-radius:50%;background:rgba(30,34,48,0.75);border:2px solid #f5b041;position:fixed;pointer-events:none;z-index:999;"> <div id="jknob" style="width:44px;height:44px;border-radius:50%;background:#f5b041;position:absolute;left:33px;top:33px;"></div> </div>`);
+        document.body.insertAdjacentHTML('beforeend', `
+      <div id="thud" style="position:fixed;top:52px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#f5b041;z-index:50;"></div>
+      <button id="ibtn" style="display:none;position:fixed;top:38%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;background:#f5b041;color:#000;font-weight:bold;border:2px solid #fff;border-radius:20px;z-index:80;"></button>
+      <div id="sbar" style="position:fixed;bottom:18px;left:10px;right:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;z-index:60;"></div>
+      <div id="jbase" style="display:none;width:110px;height:110px;border-radius:50%;background:rgba(30,34,48,0.75);border:2px solid #f5b041;position:fixed;pointer-events:none;z-index:999;">
+        <div id="jknob" style="width:44px;height:44px;border-radius:50%;background:#f5b041;position:absolute;left:33px;top:33px;"></div>
+      </div>
+    `);
+
     const base = document.getElementById('jbase'), knob = document.getElementById('jknob');
     let drag = false, ox = 0, oy = 0;
     const reset = () => { drag = false; base.style.display = 'none'; this.vin = { l: false, r: false, u: false, d: false }; };
@@ -436,7 +486,18 @@ class GameScene extends Phaser.Scene {
     const th = document.getElementById('thud'), sb = document.getElementById('sbar');
     if (!th || !sb) return;
     const lost = State.detached.filter(x => x.status === 'lost').map(x => x.m.name.split('(').shift()).join('、') || '無';
-    th.innerHTML = `<span>${msg || ''}</span><span>⏳${State.sand} <b style="color:#e74c3c;">LOST:${lost}</b></span>`;
+    th.innerHTML = `
+      <span style="pointer-events:none;">${msg || ''}</span>
+      <div style="display:flex;gap:4px;align-items:center;">
+        <span>⏳${State.sand}</span>
+        <button id="btn-sk" style="padding:3px 6px;font-size:10px;background:#2980b9;color:#fff;border:1px solid #fff;border-radius:4px;">📜招式</button>
+        <button id="btn-bg" style="padding:3px 6px;font-size:10px;background:#8e44ad;color:#fff;border:1px solid #fff;border-radius:4px;">🎒物品(${State.bag.length})</button>
+        <b style="color:#e74c3c;pointer-events:none;">LOST:${lost}</b>
+      </div>
+    `;
+    document.getElementById('btn-sk').onclick = () => this.openSkillsPanel();
+    document.getElementById('btn-bg').onclick = () => this.openBagPanel();
+
     if (!sb.children.length) for (let i = 0; i < 4; i++) {
       const c = document.createElement('button'); c.style.cssText = 'padding:6px 2px;font-size:11px;border-radius:6px;color:#fff;';
       c.onclick = () => this.switchLead(i); sb.appendChild(c);
@@ -450,6 +511,59 @@ class GameScene extends Phaser.Scene {
       c.innerHTML = `<b>[${i + 1}] ${u.m.name.split('(').shift()}</b><br><span style="color:#2ecc71;">❤️${u.m.hp}</span> <span style="color:#88c0d0;">M:${u.m.move}</span>`;
     }
   }
+
+  // 📜 角色招式表視窗（顯示全隊當前成員數值、招式類型、讀條秒數與冷卻）
+  openSkillsPanel() {
+    this.modal = true;
+    const b = this.mkModal('📜 隊伍招式與屬性一覽');
+    const typeTag = { Fast: '⚡零起手瞬發', Norm: '⚔️短前搖技', Charge: '🔒定身蓄力', Spell: '🔮移動吟唱' };
+
+    this.units.forEach(u => {
+      const sk = Skills[u.m.sk] || Skills.basic;
+      const cdTxt = u.scd > 0 ? `<span style="color:#e74c3c;">冷卻 ${u.scd.toFixed(1)}s</span>` : `<span style="color:#2ecc71;">就緒</span>`;
+      b.insertAdjacentHTML('beforeend', `
+        <div style="background:rgba(255,255,255,0.06);border:1px solid #444;border-radius:5px;padding:6px;margin-top:6px;line-height:1.4;">
+          <div style="color:#f1c40f;font-weight:bold;">${u.m.name} (ATK:${u.m.atk} / Move:${u.m.move})</div>
+          <div>專屬：<b style="color:#88c0d0;">${sk.name}</b> [${typeTag[sk.type] || sk.type}]</div>
+          <div style="font-size:11px;color:#bbb;">起手:${sk.w}s | 倍率:${sk.m}x | 狀態:${cdTxt}</div>
+        </div>
+      `);
+    });
+    this.mkBtn(b, '關閉招式表', () => this.closeM(), '#666');
+  }
+
+  // 🎒 團隊物品欄視窗（顯示商店購得裝備與道具，支援使用/查看）
+  openBagPanel() {
+    this.modal = true;
+    const b = this.mkModal(`🎒 團隊物品欄 (共 ${State.bag.length} 件)`);
+
+    if (!State.bag.length) {
+      b.insertAdjacentHTML('beforeend', '<div style="color:#aaa;margin:10px 0;">背包目前空空如也，可前往商店購買轉職武器或道具。</div>');
+    } else {
+      State.bag.forEach((itemName, idx) => {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,0.06);border:1px solid #555;border-radius:5px;padding:6px;margin-top:6px;';
+        row.innerHTML = `<span>📦 <b>${itemName}</b></span>`;
+        
+        const actBtn = document.createElement('button');
+        actBtn.style.cssText = 'padding:3px 8px;font-size:11px;background:#27ae60;color:#fff;border:none;border-radius:4px;';
+        actBtn.textContent = '裝備/使用';
+        actBtn.onclick = () => {
+          const leadU = this.units.at(this.lead);
+          if (!leadU) return;
+          leadU.m.atk += 8;
+          State.bag.splice(idx, 1);
+          this.floatTxt(leadU.sp.x, leadU.sp.y - 60, `⚔️裝備${itemName} ATK+8!`, '#f1c40f');
+          this.hud(`✨ ${leadU.m.name} 裝備了【${itemName}】`);
+          this.openBagPanel();
+        };
+        row.appendChild(actBtn);
+        b.appendChild(row);
+      });
+    }
+    this.mkBtn(b, '關閉物品欄', () => this.closeM(), '#666');
+  }
+
 }
 
 document.getElementById('boot').addEventListener('pointerdown', (e) => {
