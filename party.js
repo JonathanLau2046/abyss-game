@@ -3,6 +3,10 @@ const RandomNames = ['凱恩', '莉莉絲', '雷歐', '賽琳娜', '莫德雷德
 // 生成一名指定職業或隨機F/E/D級隊員
 function createMemberByJob(jobName, customName) {
   const data = JobDB[jobName] || JobDB['冒險者'];
+  const firstSkill = (data.skills && data.skills.length > 0) ? data.skills[0] : 'reckless';
+  const skillLv = {};
+  skillLv[firstSkill] = 1;
+
   return {
     id: 'm_' + Math.random().toString(36).substr(2, 5),
     name: customName || jobName,
@@ -14,11 +18,35 @@ function createMemberByJob(jobName, customName) {
     armour: data.arm, maxArmour: data.arm,
     move: data.move, atk: data.atk, matk: data.matk,
     weapon: '徒手',
+    armor: '無',
+    formation: (data.arm >= 16 || data.hp >= 115) ? 'front' : 'back',
+    personalBag: new Array(),
     skillPts: 0,
-    skills: data.skills.slice(),
-    cooldowns: {}, charging: null, spells: []
+    skills: new Array(firstSkill), // 初始只擁有 1 招職業起始技能
+    skillLv: skillLv,
+    cooldowns: {}, charging: null, spells: new Array()
   };
 }
+
+function grantPartyExp(expGain) {
+  const leveledMembers = new Array();
+  getAliveParty().forEach(m => {
+    m.exp += expGain;
+    while (m.exp >= m.lv * 30) {
+      m.exp -= m.lv * 30;
+      m.lv += 1;
+      m.skillPts = (m.skillPts || 0) + 1; // 每升 1 級獲得 1 點技能點數
+      m.maxHp += 12;
+      m.hp = Math.min(m.maxHp, m.hp + 12);
+      m.atk += 3;
+      m.matk += 3;
+      if (m.lv % 2 === 0) { m.maxArmour += 3; m.armour += 3; }
+      if (!leveledMembers.includes(m)) leveledMembers.push(m);
+    }
+  });
+  return leveledMembers;
+}
+
 
 function generateRandomMember(isMain) {
   if (isMain) {
@@ -32,13 +60,17 @@ function generateRandomMember(isMain) {
 }
 
 function initParty() {
-  RunState.bagItems = [];
-  RunState.detachedMembers = [];
+  RunState.bagItems = new Array();
+  RunState.detachedMembers = new Array();
+  // 第 1 位永遠是玩家隊長，接著依序加入酒吧招募的同伴（上限共 4 人）
+  RunState.party = new Array(generateRandomMember(true));
   const count = Math.min(3, GameData.hiredCount || 0);
   for (let i = 0; i < count; i++) {
     RunState.party.push(generateRandomMember(false));
   }
 }
+
+
 
 
 function getAliveParty() {
@@ -71,22 +103,4 @@ function promoteMember(member, recipe) {
   member.move = newData.move; member.atk = newData.atk; member.matk = newData.matk;
   member.skills = newData.skills.slice();
 }
-// 戰鬥勝利發放經驗值與升級處理
-function grantPartyExp(expGain) {
-  const logs = [];
-  getAliveParty().forEach(m => {
-    m.exp += expGain;
-    const reqExp = m.lv * 30;
-    while (m.exp >= m.lv * 30) {
-      m.exp -= m.lv * 30;
-      m.lv += 1;
-      m.maxHp += 12;
-      m.hp = Math.min(m.maxHp, m.hp + 12);
-      m.atk += 3;
-      m.matk += 3;
-      if (m.lv % 2 === 0) { m.maxArmour += 3; m.armour += 3; }
-      logs.push('⬆️ ' + m.name + ' 升到了 Lv.' + m.lv + '！');
-    }
-  });
-  return logs;
-}
+

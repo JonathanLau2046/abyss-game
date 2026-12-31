@@ -8,45 +8,51 @@
   <meta name="apple-mobile-web-app-title" content="無歸之淵" />
   <link rel="apple-touch-icon" href="icon.png" />
   <link rel="manifest" href="manifest.json" />
-  <title>無歸之淵 - 雙向無盡地城</title>
+  <title>無歸之淵 - 地下集會所</title>
   <script src="phaser.min.js"></script>
   <style>
-    @font-face {
-      font-family: 'GamePixelFont';
-      src: url('Cubic_11.ttf') format('truetype');
-    }
+    @font-face { font-family: 'GamePixelFont'; src: url('Cubic_11.ttf') format('truetype'); }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body, button, input, select, .modal-box {
-      font-family: 'GamePixelFont', monospace !important;
-      -webkit-font-smoothing: none;
-    }
-    html, body {
-      width: 100%; height: 100%; background: #12141d;
-      overflow: hidden; color: #fff; touch-action: none; user-select: none;
-    }
+    html, body, button, input { font-family: 'GamePixelFont', monospace !important; -webkit-font-smoothing: none; }
+    html, body { width: 100%; height: 100%; background: #12141d; overflow: hidden; color: #fff; touch-action: none; user-select: none; }
     canvas { display: block; margin: 0 auto; }
+    #action-panel {
+      position: fixed; bottom: 0; left: 0; right: 0; height: 28%;
+      background: rgba(18, 20, 29, 0.96); border-top: 2px solid #f5b041;
+      padding: 12px; font-size: 13px; z-index: 40;
+    }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .btn-full { grid-column: span 2; }
+    #action-panel button {
+      padding: 10px 6px; background: #2c3e50; color: #fff;
+      border: 1px solid #f5b041; border-radius: 6px; font-size: 12px;
+    }
   </style>
 </head>
 <body>
+  <div id="action-panel">正在載入地下集會所...</div>
 
-<script src="data.js"></script>
-<script src="party.js"></script>
-<script src="hub.js"></script>
-<script src="dungeon_side.js"></script>
-<script>
-window.addEventListener('load', () => {
-  if (typeof loadGame === 'function') loadGame();
-  new Phaser.Game({
-    type: Phaser.AUTO,
-    width: 360,
-    height: 640,
-    pixelArt: true,
-    render: { antialias: false },
-    scale: { mode: Phaser.Scale.ENVELOP, autoCenter: Phaser.Scale.CENTER_BOTH },
-    physics: { default: 'arcade', arcade: { gravity: { y: 900 }, debug: false } },
-    scene: [HubScene, SideDungeonScene]
-  });
-});
-</script>
+  <script>
+    window.onerror = function(msg, url, line, col, err) {
+      alert('報錯訊息：' + msg + '\n\n詳細位置：\n' + (err && err.stack ? err.stack : url + ':' + line));
+    };
+
+  </script>
+  <script src="data.js"></script>
+  <script src="party.js"></script>
+  <script src="hub.js"></script>
+  <script src="dungeon_side.js"></script>
+  <script>
+    const game = new Phaser.Game({
+      type: Phaser.AUTO,
+      width: 360,
+      height: 640,
+      pixelArt: true,
+      render: { antialias: false },
+      scale: { mode: Phaser.Scale.ENVELOP, autoCenter: Phaser.Scale.CENTER_BOTH },
+      physics: { default: 'arcade', arcade: { gravity: { y: 900 }, debug: false } },
+      scene: [HubScene, SideDungeonScene]
+    });
+  </script>
 </body>
 </html>

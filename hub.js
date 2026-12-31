@@ -5,17 +5,23 @@ const defaultSave = {
 const GameData = Object.assign({}, defaultSave, JSON.parse(localStorage.getItem('abyss_save') || '{}'));
 function saveGame() { localStorage.setItem('abyss_save', JSON.stringify(GameData)); }
 
-const RunState = {
-  direction: 0, floor: 0, party: [], enemy: null
-};
+const RunState = { direction: 0, floor: 0, party: new Array(), enemy: null };
 
 class HubScene extends Phaser.Scene {
   constructor() { super('HubScene'); }
 
   
   create() {
+        if (!this.textures.exists('tile')) {
+      const g = this.make.graphics({ add: false });
+      g.fillStyle(0x1f2833).fillRect(0, 0, 32, 32);
+      g.lineStyle(1, 0x2c3e50).strokeRect(0, 0, 32, 32);
+      g.generateTexture('tile', 32, 32);
+      g.destroy();
+    }
+
     const panel = document.getElementById('action-panel');
-if (panel) panel.style.display = 'block';
+  if (panel) panel.style.display = 'block';
 
     const w = this.scale.width, h = this.scale.height;
     this.add.grid(w / 2, h / 2, w, h, 40, 40, 0x12141d, 1, 0x1e2230, 1);
@@ -29,9 +35,13 @@ if (panel) panel.style.display = 'block';
       this.createZone(w * 0.76, h * 0.45, 110, 74, 0xe74c3c, '無歸傳送門\n(上下探索)', 'gate')
     ];
 
-    const g = this.make.graphics({ x: 0, y: 0, add: false });
-    g.fillStyle(0x3498db, 1).fillRect(4, 4, 28, 28).lineStyle(3, 0xffffff, 1).strokeRect(4, 4, 28, 28);
-    g.generateTexture('player_orb', 36, 36);
+    if (!this.textures.exists('player_orb')) {
+      const g = this.make.graphics({ x: 0, y: 0, add: false });
+      g.fillStyle(0x3498db, 1).fillRect(4, 4, 28, 28).lineStyle(3, 0xffffff, 1).strokeRect(4, 4, 28, 28);
+      g.generateTexture('player_orb', 36, 36);
+      g.destroy();
+    }
+
 
     this.player = this.add.sprite(w * 0.5, h * 0.34, 'player_orb');
     this.targetPos = null;
@@ -139,26 +149,24 @@ window.hubAction = function(act, val) {
     GameData.hiredCount = (GameData.hiredCount || 0) + 1;
   } else if (act === 'dismiss') {
     GameData.hiredCount = 0;
-   } else if (act === 'enter') {
-    const panel = document.getElementById('action-panel');
-if (panel) panel.style.display = 'none';
-
+  } else if (act === 'enter') {
     Object.assign(RunState, {
       direction: val,
       floor: val,
       enemy: null,
-      bagItems: [],
-      detachedMembers: []
+      bagItems: new Array(),
+      detachedMembers: new Array()
     });
     initParty();
     GameData.hiredCount = 0;
     saveGame();
-    // 隱藏集會所 DOM 面板並啟動橫向地城
-    const hubDom = document.getElementById('hub-ui');
-    if (hubDom) hubDom.style.display = 'none';
+
+    const panel = document.getElementById('action-panel');
+    if (panel) panel.style.display = 'none';
     scene.scene.start('SideDungeonScene');
     return;
   }
+
 
 
   saveGame();

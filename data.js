@@ -1,3 +1,51 @@
+// === Phase 2: 元素相剋與狀態異常資料庫 ===
+const ElementMeta = {
+  none: { name: '無', color: 0xffffff, beats: '' },
+  fire: { name: '🔥火', color: 0xff7675, beats: 'ice' },  // 火剋冰 (+50%傷)
+  ice:  { name: '❄️冰', color: 0x74b9ff, beats: 'elec' }, // 冰剋電 (+50%傷)
+  elec: { name: '⚡電', color: 0xffeaa7, beats: 'fire' }  // 電剋火 (+50%傷)
+};
+
+// 武器與招式附帶的元素及異常狀態映射
+const SkillStatusMeta = {
+  chant_fire:   { elem: 'fire', status: 'burn',   chance: 0.75 }, // 燃燒：每秒扣血
+  chant_doom:   { elem: 'elec', status: 'poison', chance: 0.80 }, // 中毒：無視護甲持續扣血
+  bite:         { elem: 'none', status: 'bleed',  chance: 0.70 }, // 流血：移動時額外扣血
+  pierce:       { elem: 'none', status: 'bleed',  chance: 0.50 },
+  magic_bolt:   { elem: 'ice',  status: 'freeze', chance: 0.45 }, // 冰凍：定身無法移動與攻擊
+  snipe_shot:   { elem: 'elec', status: 'bleed',  chance: 0.85 }
+};
+
+// 敵人職業原型、AI 模式與掉落物池
+const EnemyArchetypes = new Array(
+  { name: '狂暴戰士', ai: 'melee',  elem: 'fire', hpMult: 1.1, atkMult: 1.1, range: 44,  drops: new Array('小刀', '斧頭', '武士刀', '血石') },
+  { name: '深淵射手', ai: 'ranged', elem: 'elec', hpMult: 0.85,atkMult: 1.0, range: 240, drops: new Array('弓', '鐵砲', '自動步槍', 'AWP狙擊槍') },
+  { name: '寒霜咒師', ai: 'caster', elem: 'ice',  hpMult: 0.9, atkMult: 1.2, range: 260, drops: new Array('木杖', '掌心魔杖', '魔法禁書', '黑魔杖') },
+  { name: '劇毒潛行者', ai: 'melee', elem: 'none', hpMult: 0.95,atkMult: 1.0, range: 48,  drops: new Array('解剖刀', '暗殺面紗', '斗篷', '魔法靴') }
+);
+
+
+// === 武器攻擊模式與投射物資料庫 ===
+const WeaponMeta = {
+  '徒手':       { mode: 'melee',  range: 65,  speed: 0,   atkBonus: 0,  matkBonus: 0,  armorType: 'none' },
+  '小刀':       { mode: 'melee',  range: 65,  speed: 0,   atkBonus: 4,  matkBonus: 0,  armorType: 'light' },
+  '武士刀':     { mode: 'melee',  range: 80,  speed: 0,   atkBonus: 10, matkBonus: 0,  armorType: 'light' },
+  '解剖刀':     { mode: 'melee',  range: 65,  speed: 0,   atkBonus: 7,  matkBonus: 4,  armorType: 'light' },
+  '竹矛':       { mode: 'melee',  range: 95,  speed: 0,   atkBonus: 8,  matkBonus: 0,  armorType: 'medium' },
+  '斧頭':       { mode: 'melee',  range: 75,  speed: 0,   atkBonus: 12, matkBonus: 0,  armorType: 'heavy' },
+  '布甲':       { mode: 'melee',  range: 65,  speed: 0,   atkBonus: 0,  matkBonus: 0,  armBonus: 8,  armorType: 'light' },
+  '圓盾':       { mode: 'melee',  range: 65,  speed: 0,   atkBonus: 2,  matkBonus: 0,  armBonus: 15, armorType: 'heavy' },
+  '弓':         { mode: 'ranged', range: 260, speed: 420, atkBonus: 9,  matkBonus: 0,  color: 0xf1c40f },
+  '鐵砲':       { mode: 'ranged', range: 280, speed: 560, atkBonus: 14, matkBonus: 0,  color: 0xe67e22 },
+  '左輪':       { mode: 'ranged', range: 280, speed: 560, atkBonus: 14, matkBonus: 0,  color: 0xe67e22 },
+  '自動步槍':   { mode: 'ranged', range: 310, speed: 720, atkBonus: 22, matkBonus: 0,  color: 0xff7675 },
+  'AWP狙擊槍':  { mode: 'ranged', range: 380, speed: 950, atkBonus: 36, matkBonus: 0,  color: 0x00cec9 },
+  '木杖':       { mode: 'magic',  range: 230, speed: 340, atkBonus: 0,  matkBonus: 8,  color: 0xa29bfe },
+  '掌心魔杖':   { mode: 'magic',  range: 250, speed: 380, atkBonus: 0,  matkBonus: 15, color: 0x6c5ce7 },
+  '黑魔杖':     { mode: 'magic',  range: 290, speed: 450, atkBonus: 0,  matkBonus: 28, color: 0xd63031 }
+};
+
+
 // === 技能效果資料庫 (普/前/先/束/咒) ===
 const CustomSkillDB = {
   reckless: { name: '魯莽一擊[普]', type: 'Norm', desc: '造成130%物理傷，自身護甲-2', maxCd: 0 },
