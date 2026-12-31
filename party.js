@@ -19,6 +19,7 @@ function createMemberByJob(jobName, customName) {
     move: data.move, atk: data.atk, matk: data.matk,
     weapon: '徒手',
     armor: '無',
+    hairId: 1 + Math.floor(Math.random() * 3),
     formation: (data.arm >= 16 || data.hp >= 115) ? 'front' : 'back',
     personalBag: new Array(),
     skillPts: 0,

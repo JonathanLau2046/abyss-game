@@ -37,10 +37,26 @@ class SideDungeonScene extends Phaser.Scene {
   constructor() { super('SideDungeonScene'); }
 
   preload() {
+    // 1. 冒險者素體 (6格)
     this.load.image('raw_idle', 'char_idle.png');
     this.load.image('raw_run',  'char_run.png');
     this.load.image('raw_atk',  'char_atk.png');
+
+    // 2. 斗笠浪人/武者素體 (你剛上傳的 6格圖)
+    this.load.image('raw_ronin_idle', 'ronin_idle.png');
+    this.load.image('raw_ronin_run',  'ronin_run.png');
+    this.load.image('raw_ronin_atk',  'ronin_atk.png');
+
+    // 3. 單格髮型與單格武器圖檔（日後你畫好 PNG 直接放進資料夾即自動替換）
+    this.load.image('hair_1', 'hair_1.png');
+    this.load.image('hair_2', 'hair_2.png');
+    this.load.image('hair_3', 'hair_3.png');
+    this.load.image('wp_sword', 'wp_sword.png');
+    this.load.image('wp_bow',   'wp_bow.png');
+    this.load.image('wp_gun',   'wp_gun.png');
+    this.load.image('wp_staff', 'wp_staff.png');
   }
+
 
   registerSheet(rawKey, sheetKey, animKey, frameRate, repeat) {
     if (this.anims.exists(animKey)) return true;
@@ -62,6 +78,43 @@ class SideDungeonScene extends Phaser.Scene {
     });
     return true;
   }
+    buildFallbackPaperDollTextures() {
+    const g = this.make.graphics({ add: false });
+    // 備用單格髮型 (16x14)
+    if (!this.textures.exists('hair_1')) {
+      g.fillStyle(0xe67e22).fillRect(2, 0, 12, 6).fillRect(0, 4, 16, 4).generateTexture('hair_1', 16, 12).clear();
+    }
+    if (!this.textures.exists('hair_2')) {
+      g.fillStyle(0x3498db).fillRect(2, 0, 12, 8).fillRect(0, 6, 4, 6).generateTexture('hair_2', 16, 12).clear();
+    }
+    if (!this.textures.exists('hair_3')) {
+      g.fillStyle(0xe74c3c).fillRect(1, 2, 14, 4).fillRect(0, 4, 3, 7).generateTexture('hair_3', 16, 12).clear();
+    }
+    // 備用單格武器：刀劍 (24x8)、長弓 (12x26)、槍械 (26x8)、法杖 (26x8)
+    if (!this.textures.exists('wp_sword')) {
+      g.fillStyle(0x8e44ad).fillRect(0, 3, 5, 2); // 握柄
+      g.fillStyle(0xf1c40f).fillRect(5, 1, 2, 6); // 護手
+      g.fillStyle(0xecf0f1).fillRect(7, 2, 17, 3); // 刀身
+      g.generateTexture('wp_sword', 24, 8).clear();
+    }
+    if (!this.textures.exists('wp_bow')) {
+      g.lineStyle(2, 0xd35400).strokeCircle(2, 13, 10);
+      g.lineStyle(1, 0xffffff).lineBetween(4, 3, 4, 23);
+      g.generateTexture('wp_bow', 14, 26).clear();
+    }
+    if (!this.textures.exists('wp_gun')) {
+      g.fillStyle(0x7f8c8d).fillRect(0, 2, 24, 4);
+      g.fillStyle(0x6e2c00).fillRect(2, 5, 6, 4);
+      g.generateTexture('wp_gun', 26, 10).clear();
+    }
+    if (!this.textures.exists('wp_staff')) {
+      g.fillStyle(0x8e44ad).fillRect(0, 3, 22, 3);
+      g.fillStyle(0x00cec9).fillRect(21, 1, 5, 6);
+      g.generateTexture('wp_staff', 26, 8).clear();
+    }
+    g.destroy();
+  }
+
 
   create() {
     this.poiG = null; this.poiL = null; this.units = null; this.mobs = null; this.eventsList = null;
@@ -84,11 +137,19 @@ class SideDungeonScene extends Phaser.Scene {
     this.physics.world.setBounds(0, 0, this.worldW, this.worldH);
     // 關閉底部世界邊界碰撞，讓墜落深淵能觸發虛空傳送懲罰
     this.physics.world.setBoundsCollision(true, true, false, false);
-
-
+    // 註冊冒險者動畫
     this.hasAdvArt = this.registerSheet('raw_idle', 'adv_idle', 'anim_adv_idle', 8, -1);
     this.registerSheet('raw_run', 'adv_run', 'anim_adv_run', 12, -1);
     this.registerSheet('raw_atk', 'adv_atk', 'anim_adv_atk', 15, 0);
+
+    // 註冊斗笠浪人/武者動畫
+    this.hasRoninArt = this.registerSheet('raw_ronin_idle', 'ronin_idle', 'anim_ronin_idle', 8, -1);
+    this.registerSheet('raw_ronin_run', 'ronin_run', 'anim_ronin_run', 12, -1);
+    this.registerSheet('raw_ronin_atk', 'ronin_atk', 'anim_ronin_atk', 14, 0);
+
+    // 若資料夾尚未放入單格髮型/武器 PNG，自動生成精緻像素單格貼圖作為紙娃娃配件
+    this.buildFallbackPaperDollTextures();
+
 
     if (!this.textures.exists('gnd')) {
       const g = this.make.graphics({ add: false });
@@ -352,6 +413,14 @@ this.pois.push({ x, y, title, type, data });
     });
   }
 
+  getWeaponTextureKey(weaponName) {
+    if (!weaponName || weaponName === '徒手') return null;
+    if (weaponName.includes('弓')) return 'wp_bow';
+    if (weaponName.includes('砲') || weaponName.includes('槍') || weaponName.includes('左輪')) return 'wp_gun';
+    if (weaponName.includes('杖') || weaponName.includes('書')) return 'wp_staff';
+    return 'wp_sword';
+  }
+
   spawnUnit(m, x, y, isLead) {
     const cols = { F: 0x95a5a6, E: 0x3498db, D: 0x2ecc71, C: 0x9b59b6, B: 0xe67e22, A: 0xe74c3c, S: 0xf1c40f };
     const box = this.add.container(x, y);
@@ -362,11 +431,29 @@ this.pois.push({ x, y, title, type, data });
     this.physics.add.collider(box, this.plats);
     this.physics.add.collider(box, this.oneWay, null, (b) => !b.drop, this);
 
-    const useAdvArt = (m.job === '冒險者' && this.hasAdvArt);
-    const vis = this.add.sprite(0, 0, useAdvArt ? 'adv_idle' : 'unit').setOrigin(0.5, 1);
-    if (!useAdvArt) vis.setTint(isLead ? 0xf1c40f : (cols[m.rank] || 0x3498db));
-    if (useAdvArt) vis.play('anim_adv_idle');
+    // 判斷角色素體類型（冒險者 / 斗笠浪人系 / 預設方塊）
+    const roninJobs = new Array('浪人', '雙刀浪人', '地侍', '足輕', '足輕頭', '武痴', '武術士', '武術家', '武術宗師', '血武士');
+    let rigType = 'box';
+    if (m.job === '冒險者' && this.hasAdvArt) rigType = 'adv';
+    else if (roninJobs.includes(m.job) && this.hasRoninArt) rigType = 'ronin';
+
+    const initTex = rigType === 'adv' ? 'adv_idle' : (rigType === 'ronin' ? 'ronin_idle' : 'unit');
+    const vis = this.add.sprite(0, 0, initTex).setOrigin(0.5, 1);
+    if (rigType === 'box') vis.setTint(isLead ? 0xf1c40f : (cols[m.rank] || 0x3498db));
+    if (rigType !== 'box') vis.play('anim_' + rigType + '_idle');
     box.add(vis);
+
+    // 掛載單格髮型（斗笠浪人自帶斗笠則自動隱藏髮型，避免穿模）
+    const hairKey = 'hair_' + (m.hairId || 1);
+    const hairSp = this.add.sprite(0, -34, hairKey).setOrigin(0.5, 0.5);
+    hairSp.setVisible(rigType !== 'ronin');
+    box.add(hairSp);
+
+    // 掛載單格武器（握於角色腰間右側，隨朝向與瞄準角度旋轉）
+    const wpTex = this.getWeaponTextureKey(m.weapon);
+    const wpSp = this.add.sprite(6, -18, wpTex || 'wp_sword').setOrigin(0.15, 0.5);
+    wpSp.setVisible(Boolean(wpTex));
+    box.add(wpSp);
 
     const sn = m.name.split('(').shift();
     const lbl = this.add.text(x, y - 54, isLead ? '▼' + sn : sn, { fontFamily: 'GamePixelFont', fontSize: '10px', color: isLead ? '#f1c40f' : '#fff' }).setOrigin(0.5);
@@ -374,27 +461,31 @@ this.pois.push({ x, y, title, type, data });
     const cFg = this.add.rectangle(x - 16, y - 44, 32, 3, 0xf1c40f).setOrigin(0, 0.5).setVisible(false);
 
     const unitObj = {
-      m, sp: box, vis, lbl, cBg, cFg, last: '', out: 0, col: cols[m.rank] || 0x3498db,
+      m, sp: box, vis, hairSp, wpSp, lbl, cBg, cFg, last: '', out: 0, col: cols[m.rank] || 0x3498db,
       st: 'IDLE', curId: null, ct: 0, cd: 0, bcd: 0, scds: {}, bspd: 0, atkMult: 1,
-      useAdvArt, attacking: false, pendingHit: null, hitTriggered: false
+      rigType, useAdvArt: (rigType !== 'box'), attacking: false, aiming: false, pendingHit: null, hitTriggered: false
     };
 
-    if (useAdvArt) {
+    if (rigType !== 'box') {
+      const atkKey = 'anim_' + rigType + '_atk';
+      const hitFrameIdx = (rigType === 'ronin') ? 5 : 3; // 斗笠浪人在第 6 格(index 5)伸拳瞬間觸發傷害
       vis.on('animationupdate', (anim, frame) => {
-        if (anim.key === 'anim_adv_atk' && frame.index === 3 && unitObj.pendingHit && !unitObj.hitTriggered) {
+        if (anim.key === atkKey && frame.index === hitFrameIdx && unitObj.pendingHit && !unitObj.hitTriggered) {
           unitObj.hitTriggered = true;
           this.applyHitDamage(unitObj, unitObj.pendingHit.skId, unitObj.pendingHit.mob);
         }
       });
-      vis.on('animationcomplete-anim_adv_atk', () => {
+      vis.on('animationcomplete-' + atkKey, () => {
         unitObj.attacking = false;
         unitObj.pendingHit = null;
         unitObj.hitTriggered = false;
-        vis.play('anim_adv_idle', true);
+        vis.play('anim_' + rigType + '_idle', true);
       });
     }
+
     this.units.push(unitObj);
   }
+
 
   setLbl(u, t, c) { if (u.last !== t) { u.lbl.setText(t).setColor(c); u.last = t; } }
 
@@ -572,10 +663,20 @@ this.pois.push({ x, y, title, type, data });
       }
 
       this.autoCombat(u, dt);
-      if (u.useAdvArt && !u.attacking) {
-        const targetAnim = Math.abs(u.sp.body.velocity.x) > 10 ? 'anim_adv_run' : 'anim_adv_idle';
+      // 同步切換素體動畫（冒險者 / 斗笠浪人）與紙娃娃髮型/武器微幅律動
+      if (u.rigType && u.rigType !== 'box' && !u.attacking) {
+        const isMoving = Math.abs(u.sp.body.velocity.x) > 10;
+        const targetAnim = 'anim_' + u.rigType + (isMoving ? '_run' : '_idle');
         if (u.vis.anims.currentAnim?.key !== targetAnim) u.vis.play(targetAnim, true);
+
+        const bob = isMoving ? Math.sin(time * 0.022) * 1.8 : Math.sin(time * 0.008) * 0.8;
+        if (u.hairSp) u.hairSp.y = -34 + bob;
+        if (u.wpSp && !u.aiming) {
+          u.wpSp.y = -18 + bob;
+          u.wpSp.setRotation(isMoving ? 0.25 : -0.15);
+        }
       }
+
 
       u.lbl.setPosition(u.sp.x, u.sp.y - 54);
       u.cBg.setPosition(u.sp.x, u.sp.y - 44);
@@ -792,6 +893,14 @@ this.pois.push({ x, y, title, type, data });
       const targetY = mob.sp.y - 22;
       const lineCol = (wp.mode === 'magic' || isSkillRanged) ? 0xa29bfe : 0xff4d4d;
 
+      // 計算角色容器內的局部瞄準角度（使用 Math.abs 抵消 scaleX = -1 的鏡像翻轉）
+      const localAngle = Math.atan2(targetY - startY, Math.abs(targetX - startX));
+      if (u.wpSp && u.wpSp.visible) {
+        u.aiming = true;
+        u.wpSp.setRotation(localAngle);
+      }
+
+      // 1. 發射前先畫出 0.22 秒雷射／法術瞄準線
       const aimLine = this.add.graphics();
       aimLine.lineStyle(2, lineCol, 0.75);
       aimLine.beginPath();
@@ -801,8 +910,11 @@ this.pois.push({ x, y, title, type, data });
 
       this.time.delayedCall(220, () => {
         aimLine.destroy();
+        u.aiming = false;
+        if (u.wpSp) u.wpSp.setRotation(0);
         if (!mob || mob.hp <= 0) return;
 
+        // 2. 沿著瞄準線斜向發射投射物
         const angle = Math.atan2((mob.sp.y - 22) - startY, mob.sp.x - startX);
         const speed = wp.speed || 480;
         const bullet = this.add.rectangle(startX, startY, (wp.mode === 'magic' || isSkillRanged) ? 10 : 12, 4, wp.color || lineCol);
@@ -827,11 +939,17 @@ this.pois.push({ x, y, title, type, data });
       return;
     }
 
+    // 近戰攻擊：必須處於同一高度平台才揮擊
     if (Math.abs(mob.sp.y - u.sp.y) >= 42) return;
+
+    // 近戰武器前劈揮砍動畫
+    if (u.wpSp && u.wpSp.visible) {
+      this.tweens.add({ targets: u.wpSp, rotation: 1.35, yoyo: true, duration: 130 });
+    }
 
     if (u.useAdvArt) {
       u.attacking = true;
-      u.vis.play('anim_adv_atk', true);
+      u.vis.play('anim_' + u.rigType + '_atk', true);
       if (skId === 'basic') {
         u.pendingHit = { skId, mob };
         u.hitTriggered = false;
@@ -842,6 +960,7 @@ this.pois.push({ x, y, title, type, data });
     }
     this.applyHitDamage(u, skId, mob);
   }
+
 
   applyHitDamage(u, skId, mob) {
     if (!mob || mob.hp <= 0) return;
@@ -1226,6 +1345,12 @@ this.mkBtn(b, '婉拒離開', () => this.closeM(), '#666');
   }
 
    openMemberDetailPanel(unitIdx) {
+    const newWpTex = this.getWeaponTextureKey(m.weapon);
+if (u.wpSp) {
+  u.wpSp.setVisible(Boolean(newWpTex));
+  if (newWpTex) u.wpSp.setTexture(newWpTex);
+}
+
     const u = this.units.at(unitIdx);
     if (!u) return;
     this.modal = true;
