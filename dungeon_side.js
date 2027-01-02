@@ -1344,17 +1344,12 @@ this.mkBtn(b, '婉拒離開', () => this.closeM(), '#666');
     this.mkBtn(b, '關閉招式表', () => this.closeM(), '#666');
   }
 
-   openMemberDetailPanel(unitIdx) {
-    const newWpTex = this.getWeaponTextureKey(m.weapon);
-if (u.wpSp) {
-  u.wpSp.setVisible(Boolean(newWpTex));
-  if (newWpTex) u.wpSp.setTexture(newWpTex);
-}
-
+  openMemberDetailPanel(unitIdx) {
     const u = this.units.at(unitIdx);
-    if (!u) return;
-    this.modal = true;
+    if (!u || !u.m) return;
     const m = u.m;
+
+    this.modal = true;
     const wp = (typeof WeaponMeta !== 'undefined' && WeaponMeta[m.weapon]) || { mode: 'melee', atkBonus: 0, matkBonus: 0 };
     const formTxt = m.formation === 'front' ? '🛡️前排坦克' : '🏹後排輸出';
     const armorTypes = new Array('布甲', '圓盾', '斗篷', '暗殺面紗', '跆拳白帶', '黑帶', '魔法靴', '頭帶', '巫師帽', '宗師之袍');
@@ -1367,18 +1362,17 @@ if (u.wpSp) {
       '陣型: ' + formTxt + ' | ✨技能點: ' + (m.skillPts || 0)
     );
 
-    // 解除已裝備的武器
     if (m.weapon && m.weapon !== '徒手') {
       this.mkBtn(b, '❌ 解除武器【' + m.weapon + '】(退回背包)', () => {
         RunState.bagItems.push(m.weapon);
         m.weapon = '徒手';
+        if (u.wpSp) u.wpSp.setVisible(false);
         saveGame();
         this.hud('🎒 已卸下武器');
         this.openMemberDetailPanel(unitIdx);
       }, '#e74c3c');
     }
 
-    // 解除已裝備的防具
     if (m.armor && m.armor !== '無') {
       this.mkBtn(b, '❌ 解除防具【' + m.armor + '】(退回背包)', () => {
         const aInfo = (typeof WeaponMeta !== 'undefined') ? WeaponMeta[m.armor] : null;
@@ -1393,7 +1387,6 @@ if (u.wpSp) {
       }, '#e74c3c');
     }
 
-    // 從背包穿戴武器或防具
     if (RunState.bagItems && RunState.bagItems.length > 0) {
       RunState.bagItems.forEach((itemName, bIdx) => {
         const isArmor = armorTypes.includes(itemName);
@@ -1414,6 +1407,11 @@ if (u.wpSp) {
           } else {
             if (m.weapon && m.weapon !== '徒手') RunState.bagItems.push(m.weapon);
             m.weapon = itemName;
+            const newWpTex = this.getWeaponTextureKey ? this.getWeaponTextureKey(m.weapon) : null;
+            if (u.wpSp) {
+              u.wpSp.setVisible(Boolean(newWpTex));
+              if (newWpTex) u.wpSp.setTexture(newWpTex);
+            }
           }
           RunState.bagItems.splice(bIdx, 1);
           saveGame();
@@ -1454,6 +1452,7 @@ if (u.wpSp) {
 
     this.mkBtn(b, '返回隊伍列表', () => this.openSkillsPanel(), '#666');
   }
+
 
 openBagPanel() {
 this.modal = true;
